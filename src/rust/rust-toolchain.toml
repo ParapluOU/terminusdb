@@ -1,0 +1,37 @@
+# The Rust pin for this workspace. It is not optional: this code does not
+# compile on any stable toolchain.
+#
+# `cargo build` on stable dies about 131 seconds in with
+#
+#   error[E0554]: `#![feature]` may not be used on the stable release channel
+#
+# from terminusdb-schema, which carries `#![feature(specialization)]`. It is
+# reached through terminusdb-dylib → terminusdb-store-prolog →
+# terminusdb-query-proof → terminusdb-schema, and terminusdb-schema is a git
+# dependency on ParapluOU/terminusdb-rs (see terminusdb-query-proof/Cargo.toml),
+# so the feature cannot be dropped from here — only the channel can be chosen.
+#
+# This file lives in src/rust/ rather than the repository root for two reasons,
+# both load-bearing:
+#
+#   * rustup resolves the override from the CURRENT DIRECTORY upwards, and
+#     distribution/Makefile.rust runs `cd src/rust && cargo build`. The
+#     workspace directory is the one that is always the cwd.
+#   * The Dockerfile's rust_planner / rust_deps / rust_builder stages copy
+#     `src/rust` and nothing else from the repository — a root-level
+#     rust-toolchain.toml would never enter the build context and the image
+#     build would still pick up rustup's default.
+#
+# The date is the one proven here: nightly-2026-04-10 is rustc
+# 1.96.0-nightly (f5eca4fcf 2026-04-09), the same nightly Pubbin pins, and the
+# only toolchain this server has been built and run with. It was previously
+# supplied as RUSTUP_TOOLCHAIN=nightly-2026-04-10 from an out-of-tree
+# Dockerfile, which meant the repository on its own did not build.
+#
+# clippy and rustfmt are listed because `make clippy` and `make lint-fmt` now
+# run from src/rust and so resolve to this toolchain too; both components are
+# published for this date on x86_64/aarch64 linux-gnu and apple-darwin
+# (checked against static.rust-lang.org's channel-rust-nightly.toml).
+[toolchain]
+channel = "nightly-2026-04-10"
+components = ["rustfmt", "clippy"]

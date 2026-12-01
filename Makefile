@@ -150,19 +150,26 @@ download-lint:
 lint:
 	@$(MAKE) -f distribution/Makefile.prolog $@
 
+# `cd src/rust` rather than --manifest-path, here and in lint-fmt below.
+# rustup picks the toolchain from the current directory upwards and ignores
+# --manifest-path entirely, so run from the repository root these two targets
+# resolved to rustup's default — which is stable, on which this workspace does
+# not compile at all (error[E0554], see src/rust/rust-toolchain.toml). The
+# clippy gate failed for the same reason the build did, and the format gate was
+# checking the code against whichever rustfmt happened to be installed.
 .PHONY: clippy
 clippy:
 ifeq "$(shell uname)" "Darwin"
-	cargo clippy --message-format=json --no-default-features --manifest-path=src/rust/Cargo.toml
+	cd src/rust && cargo clippy --message-format=json --no-default-features
 else
-	cargo clippy --message-format=json --all-features --manifest-path=src/rust/Cargo.toml
+	cd src/rust && cargo clippy --message-format=json --all-features
 endif
 
 # Format gate for the Rust workspace: committed code must match
-# src/rust/rustfmt.toml under the stable toolchain.
+# src/rust/rustfmt.toml under the pinned toolchain.
 .PHONY: lint-fmt
 lint-fmt:
-	cargo fmt --all --check --manifest-path=src/rust/Cargo.toml
+	cd src/rust && cargo fmt --all --check
 
 .PHONY: lint-mocha
 lint-mocha:
