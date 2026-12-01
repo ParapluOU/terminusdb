@@ -155,6 +155,24 @@ COPY --from=pack_installer /usr/share/swi-prolog/pack/tus /usr/share/swi-prolog/
 WORKDIR /app/terminusdb
 RUN mkdir -p storage \
     && chown -R 1000:1000 storage
+# Without this the server does NOT store its databases here.
+#
+# `default_database_path/1` in src/config/terminus_config.pl falls through to
+# `~/.terminusdb/db` when neither TERMINUSDB_SERVER_DB_PATH nor
+# TERMINUSDB_STORE is set, and nothing in this image set either — so every
+# container wrote its databases to /root/.terminusdb/db on the writable layer
+# while /app/terminusdb/storage, the directory created above and the one every
+# compose file mounts a volume over, stayed empty. A first Kubernetes
+# deployment of this image went Ready with an empty PVC and lost its databases
+# on the next pod restart; `docker compose up` on this repo loses them the same
+# way. docs/RELEASE_NOTES.md already claims "the image now exports
+# TERMINUSDB_STORE" — this is the line that makes that true.
+#
+# It also re-enables the embedded vectorlink engine: embedded_data_dir/1 in
+# builtin_plugins/vectorlink.pl resolves <root>/vectorlink from this variable,
+# and docker-compose.yml's TERMINUSDB_INDEXER_BACKEND=vectorlink was quietly
+# indexing into ~/.terminusdb/vectorlink, outside the named volume.
+ENV TERMINUSDB_STORE=/app/terminusdb/storage
 ENV TERMINUSDB_PLUGINS_PATH=${TERMINUSDB_PLUGINS_PATH:-/plugins}
 ENV TERMINUSDB_LISTEN_ADDRESS=0.0.0.0
 ENV TERMINUSDB_BUILTIN_PLUGINS_PATH=${TERMINUSDB_BUILTIN_PLUGINS_PATH:-/builtin_plugins}
