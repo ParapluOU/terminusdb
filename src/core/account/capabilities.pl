@@ -711,8 +711,13 @@ logic_branch_descriptor(Descriptor) :-
  * actions, closing the hole where normal instance/schema actions would
  * expose logic-branch content through a commit path. Shared ancestors
  * (reachable from main) keep their normal access rules.
+ *
+ * Asked on every read at a commit, so what answers most of them comes first:
+ * a database without an @logic branch has no such commit. The histories are
+ * walked one commit at a time, and that took ten seconds on a branch of 5800.
  */
 logic_only_commit(Repository_Descriptor, Commit_Id) :-
+    has_branch(Repository_Descriptor, "@logic"),
     \+ commit_in_branch_history(Repository_Descriptor, "main", Commit_Id),
     commit_in_branch_history(Repository_Descriptor, "@logic", Commit_Id),
     !.
@@ -721,11 +726,14 @@ commit_in_branch_history(Repository_Descriptor, Branch_Name, Commit_Id) :-
     has_branch(Repository_Descriptor, Branch_Name),
     branch_head_commit(Repository_Descriptor, Branch_Name, Head_Uri),
     commit_id_uri(Repository_Descriptor, Commit_Id, Commit_Uri),
-    (   Head_Uri == Commit_Uri
-    ->  true
-    ;   commit_uri_to_history_commit_ids(Repository_Descriptor, Head_Uri, History_Ids),
-        memberchk(Commit_Id, History_Ids)
-    ).
+    commit_descends_from(Repository_Descriptor, Head_Uri, Commit_Uri).
+
+% Stops where it finds it: most reads are of a commit near the head.
+commit_descends_from(_Repository_Descriptor, Commit_Uri, Commit_Uri) :-
+    !.
+commit_descends_from(Repository_Descriptor, Head_Uri, Commit_Uri) :-
+    commit_uri_to_parent_uri(Repository_Descriptor, Head_Uri, Parent_Uri),
+    commit_descends_from(Repository_Descriptor, Parent_Uri, Commit_Uri).
 
 /**
  * descriptor_access_action(+Descriptor, +Graph_Type, +ReadWrite,
@@ -781,6 +789,7 @@ resolve_descriptor_action_auth(Action, SystemDB, Auth, Path, Descriptor) :-
 
 :- use_module(core(util/test_utils)).
 :- use_module(core(account/user_management)).
+:- use_module(core(api/db_branch), [branch_create/5]).
 
 test(admin_has_access_to_all_dbs, [
          setup((setup_temp_store(State),
@@ -1100,6 +1109,57 @@ add_test_capability(SystemDB, Username, Role_Id, Org, DB, Auth) :-
                             Cap_Id),
             ask(Context, insert(Auth, capability, Cap_Id))),
         _).
+
+add_test_commit(Descriptor, Value, Commit_Id) :-
+    create_context(Descriptor,
+                   commit_info{author:"test", message:"test"},
+                   Context),
+    with_transaction(Context,
+                     ask(Context, insert(a, b, Value^^xsd:string)),
+                     _),
+    Repository_Descriptor = (Descriptor.repository_descriptor),
+    branch_head_commit(Repository_Descriptor, Descriptor.branch_name, Commit_Uri),
+    commit_id_uri(Repository_Descriptor, Commit_Id, Commit_Uri).
+
+test(a_commit_behind_the_head_of_main_is_not_logic_only, [
+         setup((setup_temp_store(State),
+                add_user("Gavin", some('password'), _),
+                create_db_without_schema("Gavin", "test1"))),
+         cleanup(teardown_temp_store(State))
+     ]) :-
+    resolve_absolute_string_descriptor("Gavin/test1", Desc),
+    add_test_commit(Desc, "one", First),
+    add_test_commit(Desc, "two", _),
+    add_test_commit(Desc, "three", Head),
+    Repo = (Desc.repository_descriptor),
+    \+ logic_only_commit(Repo, First),
+    \+ logic_only_commit(Repo, Head),
+    commit_in_branch_history(Repo, "main", First),
+    commit_in_branch_history(Repo, "main", Head).
+
+test(only_commits_made_on_the_logic_branch_are_logic_only, [
+         setup((setup_temp_store(State),
+                add_user("Gavin", some('password'), _),
+                create_db_without_schema("Gavin", "test1"))),
+         cleanup(teardown_temp_store(State))
+     ]) :-
+    resolve_absolute_string_descriptor("Gavin/test1", Desc),
+    add_test_commit(Desc, "one", Before),
+    add_test_commit(Desc, "two", Shared),
+    super_user_authority(Auth),
+    branch_create(system_descriptor{}, Auth,
+                  "Gavin/test1/local/branch/@logic",
+                  branch("Gavin/test1/local/branch/main"), _),
+    resolve_absolute_string_descriptor("Gavin/test1/local/branch/@logic", Logic),
+    add_test_commit(Logic, "three", Behind),
+    add_test_commit(Logic, "four", Head),
+    add_test_commit(Desc, "five", Main),
+    Repo = (Desc.repository_descriptor),
+    logic_only_commit(Repo, Behind),
+    logic_only_commit(Repo, Head),
+    \+ logic_only_commit(Repo, Before),
+    \+ logic_only_commit(Repo, Shared),
+    \+ logic_only_commit(Repo, Main).
 
 test(logic_branch_read_denied_for_instance_read_role, [
          setup((setup_temp_store(State),
