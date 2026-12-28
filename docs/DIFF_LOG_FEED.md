@@ -106,6 +106,30 @@ Both `POST` and `GET ...?query=…` work. `GET /api/v1/feed/status` is the
 operational view — attached store, index occupancy, hook counters — and is
 deliberately not part of the data surface.
 
+## Following every database of an organization
+
+One question per database does not scale with the number of databases: nearly
+every answer is that nothing happened. Ask once for all of them instead:
+
+```bash
+curl -s -u admin:root 'localhost:6363/api/v1/feed/moves/admin'
+# {"epoch":"5f…","position":17,"reset":true,"databases":[]}
+curl -s -u admin:root 'localhost:6363/api/v1/feed/moves/admin?epoch=5f…&after=17'
+# … open until a database of `admin` is written, or for 25 seconds:
+# {"epoch":"5f…","position":18,"reset":false,"databases":["people"]}
+```
+
+It names databases and not what was done to them: read the log of the ones it
+names. Hand `epoch` and `position` back each time. `reset` means the position
+was not one of this process, because it restarted or you had none: take the new
+one, look at everything you follow once, and go on.
+
+Every write through this process is reported, because it is the writing of the
+database's label that is listened to and not the commit path. Two things are
+not: a write by another process on the same store, and, unless you are the super
+user, the deletion of a database. Look at everything seldom, for those.
+`wait` is in seconds, 55 at most. The extension is `moves` in `/api/info`.
+
 ## Authorization
 
 HTTP `Basic`, with a TerminusDB username and password, checked against the

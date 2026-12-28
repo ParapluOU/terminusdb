@@ -33,6 +33,7 @@ use terminusdb_store_prolog::terminus_store::store::sync::SyncStore;
 pub mod auth;
 pub mod feed;
 pub mod graphql;
+pub mod moves;
 pub mod record;
 pub mod resolve;
 pub mod route;

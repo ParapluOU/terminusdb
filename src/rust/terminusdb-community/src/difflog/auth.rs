@@ -473,7 +473,7 @@ impl From<Denied> for io::Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// The real hash of `root` for `User/admin`, taken from a freshly
@@ -523,7 +523,7 @@ mod tests {
 
     /// Build a system graph the way a real one is shaped, with a user whose
     /// single capability is scoped as the argument says.
-    fn system_store(scope: &str) -> SyncStore {
+    pub(in crate::difflog) fn system_store(scope: &str) -> SyncStore {
         use terminusdb_store_prolog::terminus_store::store::sync::open_sync_memory_store;
         use terminusdb_store_prolog::terminus_store::ValueTriple;
 
@@ -561,7 +561,7 @@ mod tests {
         store
     }
 
-    fn bob() -> Identity {
+    pub(in crate::difflog) fn bob() -> Identity {
         Identity::User {
             iri: format!("{SYSTEM_BASE}User/bob"),
             name: "bob".to_string(),

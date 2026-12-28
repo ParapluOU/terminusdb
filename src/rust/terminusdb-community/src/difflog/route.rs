@@ -6,6 +6,8 @@
 //!   in the same URL family as `_commits` and `_meta`, so a client has one
 //!   data surface. The database comes from the path, so the `database`
 //!   argument is optional here.
+//! - `GET /api/v1/feed/moves/{org}` — which databases of an organization
+//!   changed, waiting until one does. See [`super::moves`].
 //! - `GET /api/v1/feed/status` — operational, not data: whether a store is
 //!   attached, what the indexes hold, and whether commits are reaching the
 //!   warm-up hooks.
@@ -58,7 +60,7 @@ use serde_json::json;
 
 use super::auth::{self, Authorizer, Denied};
 use super::graphql::{schema, FeedContext};
-use super::{feed_handle, FeedState};
+use super::{feed_handle, moves, FeedState};
 
 /// Routes to merge into the webserver's router.
 pub fn router() -> Router {
@@ -67,6 +69,7 @@ pub fn router() -> Router {
             "/api/graphql/_difflog/{org}/{db}",
             post(post_scoped).get(get_scoped),
         )
+        .route("/api/v1/feed/moves/{org}", get(moves_of))
         .route("/api/v1/feed/status", get(status))
 }
 
@@ -268,6 +271,36 @@ async fn get_graphql(
     };
     let request = GraphQLRequest::new(params.query, params.operation_name, variables);
     execute(request, pending).await
+}
+
+async fn moves_of(
+    AxumPath(org): AxumPath<String>,
+    headers: HeaderMap,
+    AxumQuery(params): AxumQuery<moves::Params>,
+) -> Response {
+    let Pending {
+        feed,
+        authorizer,
+        user,
+        password,
+        ..
+    } = match pending(&headers, None) {
+        Ok(pending) => pending,
+        Err(response) => return response,
+    };
+    let checking = authorizer.clone();
+    let identity =
+        match tokio::task::spawn_blocking(move || checking.authenticate(&user, &password)).await {
+            Ok(Ok(identity)) => identity,
+            Ok(Err(denied)) => return deny(denied),
+            Err(error) => {
+                return deny(Denied::Unavailable(format!("feed task failed: {error}")));
+            }
+        };
+    match moves::follow(feed.moves(), authorizer, identity, org, params).await {
+        Ok(moved) => (StatusCode::OK, Json(moved)).into_response(),
+        Err(denied) => deny(denied),
+    }
 }
 
 async fn status(headers: HeaderMap) -> Response {

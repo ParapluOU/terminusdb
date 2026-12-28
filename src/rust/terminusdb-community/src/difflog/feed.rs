@@ -31,6 +31,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lru::LruCache;
+use terminusdb_store_prolog::terminus_store::store::moves::Moves;
 use terminusdb_store_prolog::terminus_store::store::sync::SyncStore;
 use terminusdb_store_prolog::terminus_store::Layer;
 
@@ -138,6 +139,11 @@ impl Feed {
             logs: Mutex::new(LruCache::new(cap(max_logs))),
             deltas: Mutex::new(LruCache::new(cap(max_deltas))),
         }
+    }
+
+    /// Which of all the databases in this store are written. See [`super::moves`].
+    pub fn moves(&self) -> Arc<Moves> {
+        self.store.moves().clone()
     }
 
     /// Databases this store can serve a feed for.

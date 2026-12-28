@@ -7525,7 +7525,7 @@ dependencies = [
 [[package]]
 name = "terminus-store"
 version = "0.23.1"
-source = "git+https://github.com/ParapluOU/terminusdb-store?branch=main#82bfb0ab96c12d66563103027a819caa66dd124f"
+source = "git+https://github.com/ParapluOU/terminusdb-store?branch=main#213df87a8bdd72240717a46183a78def234120e6"
 dependencies = [
  "ark-bn254",
  "ark-ec",

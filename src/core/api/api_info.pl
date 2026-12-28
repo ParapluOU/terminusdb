@@ -100,11 +100,15 @@ distribution(paraplu).
 %
 %    difflog       - the pollable per-commit diff log at
 %                    /api/graphql/_difflog/<org>/<db>
+%    moves         - which databases of an organization changed, at
+%                    /api/v1/feed/moves/<org>
 %    commit_hooks  - after-commit fan-out for derived structures
 server_extensions(Extensions) :-
     findall(Extension, server_extension(Extension), Extensions).
 
 server_extension(difflog) :-
+    current_predicate('$difflog':difflog_attach_store/1).
+server_extension(moves) :-
     current_predicate('$difflog':difflog_attach_store/1).
 server_extension(commit_hooks) :-
     current_predicate('$appserver':appserver_publish_commit/7).
@@ -198,7 +202,7 @@ test(extensions_are_detected_not_declared, []) :-
     server_extensions(Extensions),
     is_list(Extensions),
     forall(member(Extension, Extensions),
-           memberchk(Extension, [difflog, commit_hooks])),
+           memberchk(Extension, [difflog, moves, commit_hooks])),
     (   current_predicate('$difflog':difflog_attach_store/1)
     ->  memberchk(difflog, Extensions)
     ;   \+ memberchk(difflog, Extensions)
