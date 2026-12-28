@@ -60,7 +60,10 @@ fn instance_layer(
 /// repository graph naming it. Returns the store and the instance layer ids in
 /// commit order.
 fn database(commits: usize) -> (SyncStore, Vec<String>) {
-    let store = open_sync_memory_store();
+    database_in(open_sync_memory_store(), commits)
+}
+
+fn database_in(store: SyncStore, commits: usize) -> (SyncStore, Vec<String>) {
 
     // Instance layers, oldest first. Each commit adds two triples about its
     // own subject and removes one of its predecessor's.
@@ -268,6 +271,33 @@ fn polling_at_the_head_returns_nothing_and_reports_no_lag() {
     assert_eq!(3, page.head);
     assert_eq!(3, page.next_offset);
     assert_eq!(None, page.rewound_to);
+}
+
+/// A poll with nothing to report opens no layer. The proof is that there are none
+/// left to open.
+#[test]
+fn polling_at_the_head_does_not_need_the_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || {
+        terminusdb_store_prolog::terminus_store::store::sync::open_sync_directory_store(dir.path())
+    };
+    database_in(open(), 3);
+    let store = open();
+    let feed = Feed::new(store.clone(), 8, 8);
+    assert_eq!(3, feed.poll(&key(), 3, 100, None, false).unwrap().head);
+
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+    let page = feed.poll(&key(), 3, 100, Some("c2"), false).unwrap();
+    assert_eq!((3, 3, None), (page.head, page.next_offset, page.rewound_to));
+    assert!(
+        Feed::new(store, 8, 8).poll(&key(), 3, 100, None, false).is_err(),
+        "one that has not seen this database does need them"
+    );
 }
 
 #[test]

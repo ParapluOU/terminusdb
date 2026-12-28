@@ -45,8 +45,10 @@ use feed::Feed;
 /// Default number of branches indexed at once. Each index is a `Vec` of
 /// commit metadata, so a branch costs roughly its own history in a couple of
 /// hundred bytes per commit; this bounds how many of those exist, not how far
-/// back any of them goes.
-const DEFAULT_MAX_LOGS: usize = 1024;
+/// back any of them goes. A client that follows more databases than this has
+/// every poll walk a history again, because the least recently polled is always
+/// the next one it asks for: so far more than anybody follows.
+const DEFAULT_MAX_LOGS: usize = 16_384;
 /// Default number of rendered deltas retained. A delta is the expensive thing
 /// to produce and the cheap thing to re-produce, which is what a cache is for.
 const DEFAULT_MAX_DELTAS: usize = 256;

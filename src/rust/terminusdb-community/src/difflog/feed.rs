@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lru::LruCache;
 use terminusdb_store_prolog::terminus_store::store::sync::SyncStore;
+use terminusdb_store_prolog::terminus_store::Layer;
 
 use super::record::{self, Delta};
 use super::resolve::{self, CommitEntry};
@@ -69,7 +70,10 @@ pub struct BranchKey {
 struct Log {
     entries: Vec<CommitEntry>,
     head_commit: Option<String>,
-    repo_version: Option<u64>,
+    /// What the label said when this was last brought up to date: the layer it
+    /// named and its version. Both, because a database made again under the same
+    /// name starts counting from the beginning.
+    seen: Option<(Option<[u32; 5]>, u64)>,
     /// The label this database is stored under, which is the www-form-encoded
     /// form of its name. Cached so the fast path opens it directly instead of
     /// scanning the label set on every poll.
@@ -166,24 +170,29 @@ impl Feed {
             log.label = resolve::find_label(&self.store, &key.org, &key.db)?;
         }
         let label = log.label.clone().ok_or_else(missing)?;
+        // Asked by itself, before the layer. Nobody holds the layer of a database
+        // that nobody reads, so asking for that as well loads it from disk, on
+        // every poll of every database that is only followed.
+        //
+        // The version moves on every head change, so an unchanged label means
+        // nothing can have been appended. This is the branch a polling consumer
+        // takes almost every time.
+        let now = self.store.label_head(&label)?;
+        if now.is_some() && now == log.seen && log.epoch.is_some() {
+            return Ok(());
+        }
         let Some((repo, version)) = resolve::repo_graph_at(&self.store, &label)? else {
             // The label went away under us (a deleted database). Forget it so
             // a database recreated under the same name is found again.
             log.label = None;
             return Err(missing());
         };
-        // The label version moves on every head change, so an unchanged
-        // version means nothing can have been appended. This is the branch a
-        // polling consumer takes almost every time.
-        if log.repo_version == Some(version) && log.epoch.is_some() {
-            return Ok(());
-        }
 
         let commits = resolve::commit_graph(&self.store, &repo)?;
         let head_iri = resolve::branch_head(&commits, &key.branch)?;
         let Some(head_iri) = head_iri else {
             // A branch with no commits is a valid, empty log.
-            log.repo_version = Some(version);
+            log.seen = Some((Some(repo.name()), version));
             return Ok(());
         };
 
@@ -206,7 +215,7 @@ impl Feed {
         log.head_commit = entries.last().map(|entry| entry.commit.clone());
         log.epoch = entries.first().map(|entry| entry.commit.clone());
         log.entries = entries;
-        log.repo_version = Some(version);
+        log.seen = Some((Some(repo.name()), version));
         Ok(())
     }
 
@@ -347,7 +356,6 @@ impl Feed {
             ));
         };
         let commits = resolve::commit_graph(&self.store, &repo)?;
-        use terminusdb_store_prolog::terminus_store::Layer;
         let mut names: Vec<String> = commits
             .subjects_with_prefix(REF_BRANCH_BASE)
             .map(|(_, iri)| iri[REF_BRANCH_BASE.len()..].to_string())

@@ -67,3 +67,6 @@ rug = { version = "1.17", default-features = false, features = [] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rug = {version = "1.17", default-features = false, features=["integer","rational"]}
+
+[dev-dependencies]
+tempfile = "3"
